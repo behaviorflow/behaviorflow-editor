@@ -33,6 +33,7 @@ const initialNodes: ReactFlowNode[] = [
     draggable: false,
     deletable: false,
     data: {},
+    selectable: false,
   },
 ];
 
@@ -61,11 +62,15 @@ function AppContent() {
     setGraphData({ nodes, edges });
   }, []);
 
+  const handleImportApplied = React.useCallback(() => {
+    setImportedGraphOverride(null);
+  }, []);
+
   const [isExportFileSelectModalOpen, setIsExportFileSelectModalOpen] = useState(false);
   const [isImportFileSelectModalOpen, setIsImportFileSelectModalOpen] = useState(false);
   const menuItems = [
     {
-      label: "Export as JSON",
+      label: "Export Graph",
       onClick: () => {
         setIsExportFileSelectModalOpen(true);
       },
@@ -84,7 +89,7 @@ function AppContent() {
       ),
     },
     {
-      label: "Import from JSON",
+      label: "Import Graph",
       onClick: () => {
         setIsImportFileSelectModalOpen(true);
       },
@@ -104,6 +109,7 @@ function AppContent() {
                   target: start_node_id,
                 };
                 setImportedGraphOverride({ nodes: [...initialNodes, ...nodes], edges: [startEdge, ...edges] });
+                nodeIdManager.reset(nodes.map((node) => node.id));
               }
               return nt_result;
             }}
@@ -183,6 +189,7 @@ function AppContent() {
             generateReactNode={generateReactNode}
             onGraphUpdate={handleGraphUpdate}
             graphOverride={importedGraphOverride}
+            onImportApplied={handleImportApplied}
           />
         </div>
       </SettingsProvider>

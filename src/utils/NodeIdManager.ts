@@ -32,6 +32,20 @@ class NodeIdManager {
       usedNumbers.delete(nodeNumber);
     }
   }
+
+  reset(nodeIds: string[] = []): void {
+    this.usedNodeNumbersByType.clear();
+    nodeIds.forEach((id) => this.registerNodeId(id));
+  }
+
+  private registerNodeId(nodeId: string): void {
+    const match = nodeId.match(/^(.*)-(\d+)$/);
+    if (!match) return; // can't collide with a generated ID
+    const [, typeId, num] = match;
+    const used = this.usedNodeNumbersByType.get(typeId) ?? new Set<number>();
+    used.add(Number(num));
+    this.usedNodeNumbersByType.set(typeId, used);
+  }
 }
 
 export default NodeIdManager;

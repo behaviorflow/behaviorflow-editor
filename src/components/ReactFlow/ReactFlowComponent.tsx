@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ReactFlow,
   MiniMap,
   Controls,
+  ControlButton,
   Background,
   useNodesState,
   useEdgesState,
@@ -13,7 +14,6 @@ import {
   useReactFlow,
   useKeyPress,
   BackgroundVariant,
-  useNodesInitialized,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { BehaviorFlowNodeData } from "../nodes/BehaviorFlowNode";
@@ -24,6 +24,7 @@ import { ReactFlowNodeTypes, NodeColors } from "../../constants";
 import { useNodeTypesContext } from "../../contexts";
 import "./react-flow.css";
 import { getLayoutedElements } from "./elkLayout";
+import { Zap } from "lucide-react";
 
 const SNAP_KEY = "Shift";
 const MULTI_SELECT_KEY = "Control";
@@ -41,6 +42,7 @@ export interface ReactFlowComponentProps {
   generateReactNode: (nodeData: any, position: { x: number; y: number }) => Node;
   onGraphUpdate: (nodes: Node[], edges: Edge[]) => void;
   graphOverride?: { nodes: Node[]; edges: Edge[] } | null;
+  onImportApplied: () => void;
 }
 
 export default function ReactFlowContent({
@@ -50,14 +52,15 @@ export default function ReactFlowContent({
   generateReactNode,
   onGraphUpdate,
   graphOverride,
+  onImportApplied,
 }: ReactFlowComponentProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
   const isSnapping = useKeyPress(SNAP_KEY);
-  const nodesInitialized = useNodesInitialized();
-  const needsLayoutRef = useRef(false);
+  const pendingLayoutRef = useRef(false);
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
+  const pendingFitRef = useRef(false);
 
   useEffect(() => {
     nodesRef.current = nodes;
@@ -68,29 +71,47 @@ export default function ReactFlowContent({
 
   const { getNodeTypeById } = useNodeTypesContext();
 
+  const [isImporting, setIsImporting] = useState(false);
+
+  const { screenToFlowPosition, fitView } = useReactFlow();
+
   const runLayout = useCallback(async () => {
-    const { nodes: ln, edges: le } = await getLayoutedElements(
-      nodesRef.current,
-      edgesRef.current,
-      getNodeTypeById,
-    );
-    setNodes(ln);
-    setEdges(le);
-  }, [setNodes, setEdges, getNodeTypeById]);
+    try {
+      const { nodes: ln, edges: le } = await getLayoutedElements(nodesRef.current, edgesRef.current, getNodeTypeById);
+      pendingFitRef.current = true;
+      setNodes(ln);
+      setEdges(le);
+    } catch (err) {
+      console.error("[ELK] Layout failed:", err);
+    }
+  }, [setNodes, setEdges, getNodeTypeById, fitView]);
 
   useEffect(() => {
-    // Wait until 1) needsLayout flag is set to true, and 2) nodes are initialized (meaning node dimension are meausred) before running layout.
-    if (!nodesInitialized || !needsLayoutRef.current) return;
-    needsLayoutRef.current = false;
-    runLayout();
-  }, [nodesInitialized, runLayout]);
+    if (!pendingFitRef.current) return;
+    pendingFitRef.current = false;
+    fitView();
+  }, [nodes, fitView]);
 
   useEffect(() => {
     if (!graphOverride) return;
-    needsLayoutRef.current = true;
-    setNodes(graphOverride.nodes);
+    pendingLayoutRef.current = true;
+    setIsImporting(true);
+    // drop any sizes saved in the imported data, forcing a fresh measurement
+    setNodes(graphOverride.nodes.map((n) => ({ ...n, measured: undefined })));
     setEdges(graphOverride.edges);
-  }, [graphOverride, setNodes, setEdges]);
+    onImportApplied();
+  }, [graphOverride, setNodes, setEdges, onImportApplied]);
+
+  useEffect(() => {
+    if (!isImporting || !pendingLayoutRef.current) return;
+    if (!nodes.every((n) => n.measured?.width && n.measured?.height)) return;
+    pendingLayoutRef.current = false;
+
+    runLayout().finally(() => {
+      // give React Flow time to apply the new positions before revealing
+      requestAnimationFrame(() => requestAnimationFrame(() => setIsImporting(false)));
+    });
+  }, [isImporting, nodes, runLayout]);
 
   // Call onGraphUpdate whenever nodes or edges change to propagate graph changes upward
   useEffect(() => {
@@ -119,8 +140,6 @@ export default function ReactFlowContent({
     [generateReactNode, setNodes],
   );
 
-  const { screenToFlowPosition } = useReactFlow();
-
   const handleDragOver = (event: React.DragEvent) => {
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
@@ -143,10 +162,12 @@ export default function ReactFlowContent({
 
   const deleteKeyCode = ["Backspace", "Delete"];
 
+  const hideCanvas = isImporting || !!graphOverride;
+
   return (
     <div className="react-flow-component">
-      <button onClick={runLayout}>Auto Layout</button>
       <ReactFlow
+        style={{ opacity: hideCanvas ? 0 : 1 }}
         nodes={nodes}
         edges={edges}
         onNodesChange={onNodesChange}
@@ -161,7 +182,11 @@ export default function ReactFlowContent({
         snapToGrid={isSnapping}
         snapGrid={[GRID_SIZE, GRID_SIZE]}
         fitView>
-        <Controls />
+        <Controls>
+          <ControlButton onClick={() => runLayout()} title="auto layout" aria-label="auto layout">
+            <Zap />
+          </ControlButton>
+        </Controls>
         {showMiniMap && (
           <MiniMap
             pannable

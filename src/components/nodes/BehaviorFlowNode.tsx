@@ -15,6 +15,8 @@ interface BehaviorFlowNodeProps {
   isPreview?: boolean;
 }
 
+const RESULT_IDS_INIT: string[] = [];
+
 function BehaviorFlowNode(props: NodeProps<BehaviorFlowNodeType> & BehaviorFlowNodeProps) {
   const isPreview = props.isPreview ?? false;
   const { setEdges } = useReactFlow();
@@ -22,26 +24,24 @@ function BehaviorFlowNode(props: NodeProps<BehaviorFlowNodeType> & BehaviorFlowN
   const { getNodeTypeById } = useNodeTypesContext();
   const { nodeId, nodeTypeId } = props.data.nodeAttributes || {};
   const nodeTypeAttributes = nodeTypeId ? getNodeTypeById(nodeTypeId) : null;
-  const { typeId, inParams = [], outParams = [], resultIds = [], category } = nodeTypeAttributes || {};
-  const prevResultIdsRef = useRef<string[]>(resultIds);
+  const { typeId, inParams = [], outParams = [], resultIds = RESULT_IDS_INIT, category } = nodeTypeAttributes || {};
   const nodeRef = useRef<HTMLDivElement>(null);
 
   const isDataInvalid = !nodeId || !nodeTypeId;
   const isUnknownType = nodeId && nodeTypeId && !nodeTypeAttributes;
 
-  const haveResultIdsChanged = () => {
-    if (prevResultIdsRef.current.length !== resultIds.length) return true;
-    return !prevResultIdsRef.current.every((result_id, index) => result_id === resultIds[index]);
-  };
-
   useLayoutEffect(() => {
-    const resultIdsChanged = haveResultIdsChanged();
-    if (isDataInvalid || isUnknownType || resultIdsChanged) {
-      // Remove edges connected to this node
-      setEdges((edges) => edges.filter((edge) => edge.source !== props.id && edge.target !== props.id));
-    }
-    prevResultIdsRef.current = resultIds;
-  }, [isDataInvalid, isUnknownType, nodeTypeId, resultIds, props.id, setEdges]);
+    if (isUnknownType) return;
+
+    const handleIds = new Set(resultIds.map((id) => (id === "" ? SIMPLE_NODE_HANDLE_ID : id)));
+
+    setEdges((edges) =>
+      edges.filter((edge) => {
+        if (isDataInvalid) return edge.source !== props.id && edge.target !== props.id;
+        return edge.source !== props.id || handleIds.has(edge.sourceHandle!);
+      }),
+    );
+  }, [isDataInvalid, isUnknownType, resultIds, props.id, setEdges]);
 
   if (isDataInvalid) {
     return <div className="behavior-flow-node error">Invalid node data</div>;
